@@ -4,7 +4,7 @@ import { ProjectTeaser } from '@/components/project-teaser'
 import { GitHubContributions } from '@/components/github-contributions'
 import { getManagedContent, getPublishedPosts, getSeries } from '@/lib/db'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 function monthLabel(value?: string) {
   if (!value) return 'Present'

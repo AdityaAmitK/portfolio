@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { getAllSeries, getPublishedPosts, getTags } from '@/lib/db'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 export const metadata: Metadata = { title: 'Writing', description: 'Notes by Aditya Kinjawadekar.', alternates: { canonical: '/writing' } }
 
 export default async function WritingPage({ searchParams }: { searchParams: Promise<{ q?: string | string[]; tag?: string | string[] }> }) {

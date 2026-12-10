@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import { getManagedContent } from '@/lib/db'
 import { WorkBrowser } from '@/components/work-browser'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 export const metadata: Metadata = { title: 'Work', description: 'Professional experience, products, developer tools, research, and experiments by Aditya Kinjawadekar.', alternates: { canonical: '/projects' } }
 
