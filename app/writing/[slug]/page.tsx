@@ -4,7 +4,7 @@ import { Article } from '@/components/article'
 import { getPostBySlug } from '@/lib/db'
 import { socialImageFor } from '@/lib/uploads'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 const articleSocialImage = (slug: string, revision: string) => ({ url: `/writing/${slug}/opengraph-image?v=${encodeURIComponent(revision)}`, width: 1200, height: 630, alt: 'Article by Aditya Kinjawadekar' })
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

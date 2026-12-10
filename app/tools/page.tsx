@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { getManagedContent } from '@/lib/db'
 
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 export const metadata: Metadata = { title: 'Tools', description: 'Software and tools Aditya recommends and uses regularly.', alternates: { canonical: '/tools' } }
 

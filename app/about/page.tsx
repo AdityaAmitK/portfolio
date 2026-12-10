@@ -3,7 +3,7 @@ import { Markdown } from '@/components/markdown'
 import { getManagedContent } from '@/lib/db'
 
 export const metadata: Metadata = { title: 'About', description: 'About Aditya Kinjawadekar, a software engineer building products, developer tools, and backend systems.', alternates: { canonical: '/about' } }
-export const dynamic = 'force-dynamic'
+export const revalidate = 3600
 
 export default function AboutPage() {
   const { about } = getManagedContent()
