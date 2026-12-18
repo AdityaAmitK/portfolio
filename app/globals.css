@@ -548,3 +548,66 @@ button.tag { background: transparent; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
+
+/* Article candle diagrams and controls */
+.candle-chart {
+  --rise: #006568;
+  --fall: #a13f16;
+  container-type: inline-size;
+  color: var(--ink);
+  font: 400 14px/1.6 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+[data-theme='dark'] .candle-chart { --rise: #71d7d4; --fall: #ffac80; }
+.candle-layout { display: grid; align-items: center; gap: 16px; margin-block: 16px; }
+.candle-layout > * { min-width: 0; }
+.candle-plot { display: block; width: 100%; max-width: 440px; height: auto; margin: auto; }
+.candle-plot text { font: 400 13px var(--font-utility); fill: var(--ink); }
+.candle-grid { stroke: var(--line); }
+.candle-mark { color: var(--ink); }
+.candle-mark.Bullish { color: var(--rise); }
+.candle-mark.Bearish { color: var(--fall); }
+.candle-mark.prior { color: var(--muted); }
+.candle-mark path, .candle-mark rect { stroke: currentColor; stroke-width: 2.5; fill: var(--paper); }
+.candle-mark.Bearish rect, .candle-mark .candle-volume { fill: currentColor; }
+.candle-mark .candle-volume { stroke: none; }
+.candle-leader { stroke: var(--muted); fill: none; }
+.candle-reference { stroke: var(--ink); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.candle-stop text { paint-order: stroke; stroke: var(--paper); stroke-width: 5; }
+.candle-options { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 10px; }
+.candle-chart button {
+  min-height: 36px; max-width: 100%; padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 20px; background: transparent; color: var(--ink); cursor: pointer;
+  font: 600 13px/1.4 var(--font-body);
+}
+.candle-chart button:disabled { color: var(--muted); cursor: default; text-decoration: line-through; }
+.candle-chart button:focus-visible { outline: 2px solid var(--signal); outline-offset: 2px; }
+.candle-chart button[aria-pressed=true] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.candle-patterns button { border-radius: 3px; }
+.candle-patterns button[aria-pressed=true] { color: var(--signal); background: var(--signal-soft); border-color: var(--signal); }
+.candle-chart .candle-reset { margin-left: auto; border-color: transparent; color: var(--signal); text-decoration: underline; text-underline-offset: 3px; }
+.candle-chart .article-chart__controls { margin: 0; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.candle-chart .article-chart__control { grid-template-columns: auto minmax(0, 1fr); gap: 0 8px; }
+.candle-chart output { text-align: right; }
+.candle-chart input { height: 32px; cursor: pointer; }
+.candle-chart .article-chart__control label, .candle-note { color: var(--ink); font-size: 12px; }
+.candle-note { margin-bottom: 12px; }
+.candle-metrics { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; border-block: 1px solid var(--line); padding: 14px 0; }
+.candle-metrics dt { font-size: 12px; }
+.candle-metrics dd { margin: 3px 0 0; font: 500 14px var(--font-utility); }
+.candle-reading { display: grid; gap: 8px; }
+.candle-reading strong { font: 600 22px/1.2 var(--font-display); }
+.candle-bias { justify-self: start; background: var(--signal-soft); color: var(--signal); font: 500 11px/1.6 var(--font-utility); text-transform: uppercase; letter-spacing: .06em; padding: 2px 7px; }
+.candle-check { padding: 16px; background: var(--paper-deep); }
+.candle-check button { border-radius: 4px; text-align: left; }
+.candle-chart th { text-transform: capitalize; }
+@container (min-width: 565px) {
+  .candle-layout { grid-template-columns: minmax(0, 1.45fr) minmax(205px, 1fr); gap: 24px; }
+}
+@media (hover: hover) {
+  .candle-chart button:enabled:hover { border-color: var(--signal); }
+}
+@media (pointer: coarse) {
+  .candle-chart button, .candle-chart input { min-height: 44px; }
+}

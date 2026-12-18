@@ -1,3 +1,5 @@
+import { CandleChart, parseCandles, type CandleSpec } from './article-candlestick'
+import { MAX_ABS, SpecError, fail, record, text, optionalText, num, parseFormat, formatter, type Format } from './article-chart-values'
 import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 
 // Declarative charts for article bodies. Authors write a fenced ```article-chart block
@@ -7,9 +9,6 @@ import { Component, useEffect, useId, useMemo, useRef, useState, type ReactNode 
 const MAX_SOURCE = 10_000
 const MAX_SERIES = 4
 const MAX_POINTS = 60
-const MAX_ABS = 1e15
-
-type Format = { locale: string; prefix: string; suffix: string; decimals: number }
 type Series = { name: string; values: number[] }
 type Common = { title: string; caption?: string; summary?: string; xLabel: string; yLabel?: string; format: Format }
 type StaticSpec = Common & { type: 'line' | 'bar'; labels: string[]; series: Series[] }
@@ -17,48 +16,6 @@ type Control = { label: string; value: number; min: number; max: number; step: n
 type ProjectionInputs = { initial: Control; perPeriod: Control; ratePercent: Control; years: Control }
 type ProjectionSpec = Common & { type: 'projection'; periodsPerYear: number; inputs: ProjectionInputs; seriesLabels: { added: string; projected: string } }
 type ChartSpec = StaticSpec | ProjectionSpec
-
-class SpecError extends Error {}
-
-function fail(message: string): never {
-  throw new SpecError(message)
-}
-
-function record(value: unknown, path: string, allowed: string[]) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail(`${path} must be an object`)
-  const unknown = Object.keys(value).find(key => !allowed.includes(key))
-  if (unknown) fail(`unknown field "${path === 'spec' ? '' : `${path}.`}${unknown}"`)
-  return value as Record<string, unknown>
-}
-
-function text(value: unknown, path: string, max: number, fallback?: string) {
-  if (value === undefined && fallback !== undefined) return fallback
-  if (typeof value !== 'string' || (fallback === undefined && !value.trim()) || value.length > max) fail(`${path} must be text up to ${max} characters`)
-  return value
-}
-
-function optionalText(value: unknown, path: string, max: number) {
-  return value === undefined ? undefined : text(value, path, max)
-}
-
-function num(value: unknown, path: string, min = -MAX_ABS, max = MAX_ABS) {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) fail(`${path} must be a finite number between ${min} and ${max}`)
-  return value
-}
-
-function parseFormat(value: unknown): Format {
-  const raw = record(value ?? {}, 'format', ['locale', 'prefix', 'suffix', 'decimals'])
-  const locale = text(raw.locale, 'format.locale', 35, 'en-IN')
-  try {
-    if (!Intl.NumberFormat.supportedLocalesOf(locale).length) fail('format.locale is not supported')
-  } catch (error) {
-    if (error instanceof SpecError) throw error
-    fail('format.locale is not a valid locale')
-  }
-  const decimals = num(raw.decimals ?? 0, 'format.decimals', 0, 4)
-  if (!Number.isInteger(decimals)) fail('format.decimals must be a whole number')
-  return { locale, prefix: text(raw.prefix, 'format.prefix', 8, ''), suffix: text(raw.suffix, 'format.suffix', 12, ''), decimals }
-}
 
 function parseControl(value: unknown, path: string, bounds: { min: number; max: number; integer?: boolean }): Control {
   const raw = record(value, path, ['label', 'value', 'min', 'max', 'step', 'prefix', 'suffix'])
@@ -93,8 +50,8 @@ function project(initial: number, perPeriod: number, ratePercent: number, years:
   return result
 }
 
-function parseSpec(source: string): ChartSpec {
-  if (source.length > MAX_SOURCE) fail(`spec is longer than ${MAX_SOURCE} characters`)
+function parseSpec(source: string): ChartSpec | CandleSpec {
+  if (source.length > 64_000) fail('spec is longer than 64000 characters')
   let json: unknown
   try {
     json = JSON.parse(source)
@@ -102,6 +59,8 @@ function parseSpec(source: string): ChartSpec {
     fail('spec is not valid JSON')
   }
   const type = (json as { type?: unknown } | null)?.type
+  if (type !== 'candlestick-patterns' && source.length > MAX_SOURCE) fail(`spec is longer than ${MAX_SOURCE} characters`)
+  if (type === 'ohlcv' || type === 'candlestick-patterns') return parseCandles(json, type)
   const shared = ['type', 'title', 'caption', 'summary', 'xLabel', 'yLabel', 'format']
 
   if (type === 'line' || type === 'bar') {
@@ -143,7 +102,7 @@ function parseSpec(source: string): ChartSpec {
     return spec
   }
 
-  fail('type must be "line", "bar" or "projection"')
+  fail('type must be "line", "bar", "projection", "ohlcv" or "candlestick-patterns"')
 }
 
 function common(raw: Record<string, unknown>, xLabel: string): Common {
@@ -155,11 +114,6 @@ function common(raw: Record<string, unknown>, xLabel: string): Common {
     yLabel: optionalText(raw.yLabel, 'yLabel', 40),
     format: parseFormat(raw.format),
   }
-}
-
-function formatter({ locale, prefix, suffix, decimals }: Format, compact = false) {
-  const number = new Intl.NumberFormat(locale, compact ? { notation: 'compact', maximumFractionDigits: 1 } : { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-  return (value: number) => `${value < 0 ? '−' : ''}${prefix}${number.format(Math.abs(value))}${suffix}`
 }
 
 function niceTicks(min: number, max: number) {
@@ -352,6 +306,7 @@ export function ArticleChart({ source, fallback }: { source: string; fallback: R
 
   if (!parsed.spec) return <div className="article-chart-fallback"><p className="article-chart__error" role="note">Chart not shown: {parsed.error}.</p>{fallback}</div>
   return <ChartBoundary key={source} fallback={fallback}>
-    {parsed.spec.type === 'projection' ? <Projection spec={parsed.spec} /> : <StaticChart spec={parsed.spec} />}
+    {parsed.spec.type === 'ohlcv' || parsed.spec.type === 'candlestick-patterns' ? <CandleChart spec={parsed.spec} />
+      : parsed.spec.type === 'projection' ? <Projection spec={parsed.spec} /> : <StaticChart spec={parsed.spec} />}
   </ChartBoundary>
 }

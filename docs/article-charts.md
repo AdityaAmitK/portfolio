@@ -2,15 +2,15 @@
 
 Article bodies (and the About page) are Markdown. To add a chart, write a fenced code block whose language is exactly `article-chart` and whose body is a JSON object. Nothing else changes: other code blocks, tables, images and links render as before, and existing articles need no edits.
 
-The JSON is data only. It cannot contain HTML, scripts, formulas or URLs, and nothing is fetched. If a block cannot be read (bad JSON, an unknown `type`, an unknown field, a missing required field, a value out of range, or more than 10,000 characters), the article shows a one-line "Chart not shown: …" note with the reason, then the original block as an ordinary code block. The admin live preview uses the same renderer, so mistakes show up while editing.
+The JSON is data only. It cannot contain HTML, scripts, formulas or URLs, and nothing is fetched. If a block cannot be read (bad JSON, an unknown `type`, an unknown field, a missing required field, a value out of range, or more than 10,000 characters, or 64,000 for candlestick-patterns), the article shows a one-line "Chart not shown: …" note with the reason, then the original block as an ordinary code block. The admin live preview uses the same renderer, so mistakes show up while editing.
 
-Every chart renders a title, a legend, an SVG chart that resizes to the column, a one-sentence text summary, an optional caption and a collapsible data table with exact values. Series are told apart by dash pattern and marker shape (lines) or fill pattern (bars) as well as colour.
+Line, bar and projection charts render a title, a legend, an SVG chart that resizes to the column, a one-sentence text summary, an optional caption and a collapsible data table with exact values. Series are told apart by dash pattern and marker shape (lines) or fill pattern (bars) as well as colour.
 
 ## Shared fields
 
 | Field | Required | Limit | Meaning |
 | --- | --- | --- | --- |
-| `type` | yes | `"line"`, `"bar"` or `"projection"` | Chart kind |
+| `type` | yes | `"line"`, `"bar"`, `"projection"`, `"ohlcv"` or `"candlestick-patterns"` | Chart kind |
 | `title` | yes | 120 chars | Shown above the chart and used in its accessible name |
 | `caption` | no | 400 chars | Small note under the summary, such as a source or a disclaimer |
 | `summary` | no | 600 chars | Line/bar: replaces the generated summary. Projection: appended after the generated summary |
@@ -84,3 +84,78 @@ The generated summary reads, for example: "Year 20: Total put in ₹24,00,000; H
 ````
 
 Add `"initial": { "label": "Starting amount", "value": 50000, "min": 0, "max": 1000000, "step": 10000, "prefix": "₹" }` inside `inputs` to include a lump sum.
+
+## Candle labs
+
+Both labs accept only `type`, `title`, optional `caption`, `summary` and `format` from the shared fields above, plus the fields listed below. Summary appears above the controls. Price formatting defaults to `{"locale":"en-IN","prefix":"₹","suffix":"","decimals":0}`. Set decimals to match fractional prices. Volume uses the same locale without price affixes.
+
+All prices and volumes are finite numbers from 0 through 10^15. Every candle needs `open`, `high`, `low` and `close`, with both open and close between low and high inclusive. Text must be nonblank except format affixes. Omit unused optional fields.
+
+### OHLCV
+
+````md
+```article-chart
+{
+  "type": "ohlcv",
+  "title": "Can buyers hold the high?",
+  "priceRange": { "min": 80, "max": 140, "step": 1 },
+  "volume": { "value": 1800, "average": 1000, "min": 0, "max": 3000, "step": 100, "unit": "shares" },
+  "initial": { "open": 100, "high": 132, "low": 96, "close": 125 },
+  "presets": [
+    { "label": "Doji", "open": 110, "high": 130, "low": 90, "close": 110, "note": "Move Close up one step." },
+    { "label": "Bearish Marubozu", "open": 130, "high": 130, "low": 95, "close": 95, "volume": 700 }
+  ]
+}
+```
+````
+
+- `priceRange` and `volume` require `min` and `max`. Optional `step` defaults to 1 and must be at least 0.000001. Each range must span 1–10,000 whole steps. Slider values must land on a step from min.
+- `volume` also requires `value` and `average` (at least 0.000001). Optional `unit` is up to 30 characters.
+- `initial` contains only the four prices. Optional `presets` holds 0–8 sets of those prices plus `label` (60 characters), optional `volume` (defaults to the initial volume) and optional `note` (400 characters).
+
+Opening and closing prices extend the wicks as needed. High and low stop at the body. The ratio divides combined shadows by body size. A doji has no body, so its ratio is undefined.
+
+These are teaching heuristics. Equal open and close give a doji. A Marubozu allows each shadow up to 5% of the body. An umbrella or shooting star needs a shadow at least twice the body and an opposite shadow at most a quarter of the body. A spinning top needs both shadows at least as long as the body and within a factor of two of each other. Prior trend matters when interpreting a shape. The lab adapts [Varsity’s volume table](https://zerodha.com/varsity/chapter/volumes/) by comparing close with open and volume with the supplied average.
+
+### Candlestick patterns
+
+````md
+```article-chart
+{
+  "type": "candlestick-patterns",
+  "title": "Who took control on the second day?",
+  "patterns": [{
+    "id": "engulfing",
+    "name": "Bullish Engulfing",
+    "group": "multiple",
+    "bias": "bullish",
+    "priorTrend": "down",
+    "candles": [
+      { "label": "Monday", "open": 126, "high": 128, "low": 111, "close": 113, "volume": 800, "role": "prior" },
+      { "label": "Tuesday", "open": 112, "high": 114, "low": 102, "close": 104, "volume": 900, "role": "pattern", "tag": "P1" },
+      { "label": "Wednesday", "open": 102, "high": 119, "low": 100, "close": 117, "volume": 1700, "role": "pattern", "tag": "P2" }
+    ],
+    "stopLoss": { "price": 100, "label": "Pattern low" },
+    "entryNote": "Compare entering near the second close with waiting for another bullish session.",
+    "psychology": "Sellers pushed the second open below the first close. Buyers then lifted the price above the first open.",
+    "check": {
+      "prompt": "What did the second body cover?",
+      "options": ["The first body", "Only the lower shadow"],
+      "answerIndex": 0,
+      "explanation": "The second body spans 102 to 117 and contains the first body from 104 to 112."
+    }
+  }]
+}
+```
+````
+
+`patterns` requires 1–14 objects. Each requires all of the following.
+
+- Unique string `id` (60 characters), `name` (120), `entryNote` (600), `psychology` (1,000).
+- `group` of `single` or `multiple`, `bias` of `bullish`, `bearish` or `indecision`, and `priorTrend` of `up`, `down` or `none`.
+- `candles` of 2–8 objects in time order. Each needs the four prices, numeric `volume` and `label` (30 characters). Optional `role` is `prior` (muted) or `pattern` (default appearance). Optional `tag` (8 characters) appears above the candle. Long axis labels use row numbers.
+
+Two objects are optional per pattern. If included, all their fields are required.
+
+- `stopLoss` contains numeric `price` and `label` (60 characters).
+- `check` contains `prompt` (400 characters), `options` (2–8 strings of up to 200 characters each), integer `answerIndex` (zero-based, within options), and `explanation` (600 characters).
