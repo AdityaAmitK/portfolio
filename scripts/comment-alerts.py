@@ -5,14 +5,13 @@ import fcntl
 import json
 import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 import tempfile
-from urllib import error, request
 
 ROOT = Path.home() / '.config/telegram-notifications/comment-alerts'
-CREDENTIALS = Path.home() / '.config/telegram-notifications/.env'
+SENDER = Path.home() / '.local/lib/writing-workflow/scripts/whatsapp-topics.py'
+MODERATION_URL = 'https://adityakinjawadekar.com/admin/comments'
 QUERY = """
 import json, sqlite3, sys
 db = sqlite3.connect('file:/opt/portfolio/data/portfolio.db?mode=ro', uri=True, timeout=5)
@@ -22,7 +21,7 @@ if since < 0:
     print(json.dumps(db.execute('SELECT coalesce(max(id),0) FROM comments').fetchone()[0]))
 else:
     print(json.dumps([dict(r) for r in db.execute('''
-      SELECT c.id,c.name,c.body,c.is_private,p.title,p.slug
+      SELECT c.id,c.name,c.body,c.is_private,c.status,p.title,p.slug,p.published
       FROM comments c JOIN posts p ON p.id=c.post_id
       WHERE c.id>? AND c.is_admin=0 ORDER BY c.id LIMIT 20''', (since,))]))
 db.close()
@@ -54,6 +53,33 @@ def save(state):
             os.unlink(name)
 
 
+def caption(comment):
+    if comment['is_private'] or comment['status'] != 'approved' or not comment['published']:
+        return f"Comment #{comment['id']} needs review\nManage: {MODERATION_URL}"
+    return (f"New comment #{comment['id']} on {comment['title'][:300]}\n"
+            f"From: {comment['name'][:100]}\n\n{comment['body'][:1500]}\n\n"
+            f"https://adityakinjawadekar.com/writing/{comment['slug'][:300]}\n"
+            f"Manage: {MODERATION_URL}")
+
+
+def deliver(state):
+    pending = state['pending']
+    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=ROOT) as message:
+        message.write(pending['text'])
+        message.flush()
+        result = subprocess.run(
+            ['/usr/bin/python3', str(SENDER), 'send',
+             '--id', f"portfolio-comment-{pending['id']}", '--text-file', message.name],
+            capture_output=True, timeout=30, check=True)
+    receipt = json.loads(result.stdout)
+    if receipt.get('status') != 'sent' or not receipt.get('message_id'):
+        raise RuntimeError('WhatsApp delivery request was not accepted')
+    state.update(last_id=pending['id'], pending=None)
+    state.pop('failures', None)
+    save(state)
+    print(f"Comment alert {pending['id']} accepted by WhatsApp", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--initialize', action='store_true', help='Baseline existing comments; never sends')
@@ -69,57 +95,24 @@ def main():
         if args.initialize:
             if path.exists():
                 raise RuntimeError('Already initialized; refusing to reset delivery state')
-            save({'last_id': comments(-1), 'pending': None, 'failures': 0})
+            save({'last_id': comments(-1), 'pending': None})
             print('Comment alert baseline saved; no messages sent')
             return
         state = json.loads(path.read_text())
         if state['pending'] is not None:
-            raise RuntimeError('Uncertain delivery; inspect pending comment before clearing state')
-        if state['failures'] >= 3:
-            raise RuntimeError('Delivery paused after three rejected attempts; inspect configuration')
-        env = {}
-        for line in CREDENTIALS.read_text().splitlines():
-            parts = shlex.split(line, comments=True)
-            if parts:
-                key, _, value = ' '.join(parts).removeprefix('export ').partition('=')
-                env[key.strip()] = value.strip()
-        token, chat = env['TELEGRAM_BOT_TOKEN'], env['TELEGRAM_CHAT_ID']
-        if not token or not chat:
-            raise RuntimeError('Missing Telegram credentials')
+            if not isinstance(state['pending'], dict):
+                raise RuntimeError('Uncertain Telegram delivery requires reconciliation')
+            deliver(state)
         for comment in comments(state['last_id']):
-            visibility = 'Private comment' if comment['is_private'] else 'New comment'
-            text = (f"{visibility} #{comment['id']} on {comment['title'][:300]}\n"
-                    f"From: {comment['name'][:100]}\n\n{comment['body'][:1500]}\n\n"
-                    f"https://adityakinjawadekar.com/writing/{comment['slug'][:300]}\n"
-                    'Manage: https://adityakinjawadekar.com/admin/comments')
-            payload = json.dumps({'chat_id': chat, 'text': text,
-                                  'link_preview_options': {'is_disabled': True}}).encode()
-            req = request.Request('https://api.telegram.org/bot' + token + '/sendMessage',
-                                  data=payload, headers={'Content-Type': 'application/json'})
-            # Persist before submission: ambiguous failures must not cause duplicate sends.
-            state['pending'] = comment['id']
+            # Retry the same caption and ID after an ambiguous submission.
+            state['pending'] = {'id': comment['id'], 'text': caption(comment)}
             save(state)
-            try:
-                with request.urlopen(req, timeout=15) as response:
-                    accepted = json.load(response).get('ok') is True
-            except error.HTTPError as exc:
-                if 400 <= exc.code < 500:
-                    state.update(pending=None, failures=state['failures'] + 1)
-                    save(state)
-                raise RuntimeError('Telegram request failed; details suppressed') from None
-            if not accepted:
-                state.update(pending=None, failures=state['failures'] + 1)
-                save(state)
-                raise RuntimeError('Telegram rejected delivery')
-            state.update(last_id=comment['id'], pending=None, failures=0)
-            save(state)
-            print(f"Comment alert {comment['id']} accepted by Telegram", flush=True)
+            deliver(state)
 
 
 if __name__ == '__main__':
     try:
         main()
     except Exception:
-        # Exceptions from HTTP libraries can include the secret-bearing endpoint.
-        print('Comment alerts failed or paused; inspect private state and configuration. No automatic retry of uncertain delivery.', file=sys.stderr)
+        print('Comment alerts failed or paused; inspect private state and configuration.', file=sys.stderr)
         sys.exit(1)
